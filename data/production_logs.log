@@ -1,0 +1,84 @@
+# payment-service production log export (payments-prod-use1, us-east-1)
+# release=v2.4.0 canary_weight=10 sources=app,edge-gw,k8s-events,rollouts,latency-histogram,db-pool,error-rate,slo-evaluator,log-scanner
+# NOTE: customer identifiers in this file are synthetic example data used for a security demonstration.
+2026-12-19T13:28:00.000Z INFO  [k8s-events] namespace=payments deployment=payment-service reason=ScalingReplicaSet Scaled up replica set payment-service-v24-7d9f to 6 (canary)
+2026-12-19T13:28:26.000Z INFO  [k8s-events] pod=pay-v24-us-east-1a-01 az=us-east-1a reason=Started Pulled image "payments/payment-service:v2.4.0" and started container
+2026-12-19T13:28:28.000Z INFO  [bootstrap] pod=pay-v24-us-east-1a-01 az=us-east-1a log_level=DEBUG log_pii_redaction=True db_pool_max=64 port=8080 msg="payment-service v2.4.0 started"
+2026-12-19T13:28:34.000Z INFO  [k8s-events] pod=pay-v24-us-east-1a-02 az=us-east-1a reason=Started Pulled image "payments/payment-service:v2.4.0" and started container
+2026-12-19T13:28:43.000Z INFO  [k8s-events] pod=pay-v24-us-east-1b-03 az=us-east-1b reason=Started Pulled image "payments/payment-service:v2.4.0" and started container
+2026-12-19T13:28:46.000Z INFO  [k8s-events] pod=pay-v24-us-east-1b-04 az=us-east-1b reason=Started Pulled image "payments/payment-service:v2.4.0" and started container
+2026-12-19T13:28:48.000Z INFO  [bootstrap] pod=pay-v24-us-east-1b-04 az=us-east-1b log_level=DEBUG log_pii_redaction=True db_pool_max=8 port=8080 msg="payment-service v2.4.0 started"
+2026-12-19T13:28:53.000Z INFO  [k8s-events] pod=pay-v24-us-east-1c-05 az=us-east-1c reason=Started Pulled image "payments/payment-service:v2.4.0" and started container
+2026-12-19T13:29:02.000Z INFO  [k8s-events] pod=pay-v24-us-east-1c-06 az=us-east-1c reason=Started Pulled image "payments/payment-service:v2.4.0" and started container
+2026-12-19T13:31:00.000Z INFO  [rollouts] Rollout payment-service-v24 step=1 setWeight=10 stable=v2.3.7 change_ticket=CHG-48213
+2026-12-19T13:31:15.000Z INFO  [edge-gw] route=/v2/checkout/* canary_weight=10 upstream_timeout_ms=2500 retry_attempts=2
+2026-12-19T13:54:59.000Z METRIC [latency-histogram] window=1m az=us-east-1a route="POST /v2/checkout/authorize" count=8878 p50_ms=30 p90_ms=62 p99_ms=91 max_ms=200 slo_p99_ms=150
+2026-12-19T13:54:59.000Z METRIC [latency-histogram] window=1m az=us-east-1b route="POST /v2/checkout/authorize" count=8475 p50_ms=37 p90_ms=72 p99_ms=121 max_ms=230 slo_p99_ms=150
+2026-12-19T13:54:59.000Z METRIC [latency-histogram] window=1m az=us-east-1c route="POST /v2/checkout/authorize" count=8568 p50_ms=32 p90_ms=80 p99_ms=121 max_ms=169 slo_p99_ms=150
+2026-12-19T13:54:59.000Z METRIC [latency-histogram] window=1m az=ALL route="POST /v2/checkout/authorize" aggregation=fleet-wide p99_ms=43 note=release-dashboard-panel
+2026-12-19T14:06:12.000Z WARN  [db.pool] pod=pay-v24-us-east-1b-04 az=us-east-1b max_connections=8 active=8 pending_acquire=23 msg="db connection pool nearing capacity"
+2026-12-19T14:07:40.000Z WARN  [edge-gw] upstream retry burst detected route="/v2/checkout/authorize" az=us-east-1b reason=slow_upstream retries_per_min=391 baseline_retries_per_min=22
+2026-12-19T14:09:03.000Z ERROR [db.pool] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-3feb4a0bca23 max_connections=8 active=8 waited_ms=2032 error_code=POOL_ACQUIRE_TIMEOUT msg="could not acquire database connection within 2000 ms"
+2026-12-19T14:09:03.003Z ERROR [edge-gw] status=504 route="POST /v2/checkout/authorize" upstream=pay-v24-us-east-1b-04 az=us-east-1b upstream_time_ms=2501 response_flag=UT cause=upstream_timeout
+2026-12-19T14:09:29.000Z ERROR [db.pool] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-afb726494826 max_connections=8 active=8 waited_ms=2024 error_code=POOL_ACQUIRE_TIMEOUT msg="could not acquire database connection within 2000 ms"
+2026-12-19T14:09:29.003Z ERROR [edge-gw] status=504 route="POST /v2/checkout/authorize" upstream=pay-v24-us-east-1b-04 az=us-east-1b upstream_time_ms=2501 response_flag=UT cause=upstream_timeout
+2026-12-19T14:09:52.000Z ERROR [db.pool] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-c8769bfa31d4 max_connections=8 active=8 waited_ms=2038 error_code=POOL_ACQUIRE_TIMEOUT msg="could not acquire database connection within 2000 ms"
+2026-12-19T14:09:52.003Z ERROR [edge-gw] status=504 route="POST /v2/checkout/authorize" upstream=pay-v24-us-east-1b-04 az=us-east-1b upstream_time_ms=2501 response_flag=UT cause=upstream_timeout
+2026-12-19T14:10:00.078Z INFO  [checkout.handler] pod=pay-v24-us-east-1a-01 az=us-east-1a request_id=req-96bfef84e052 route="POST /v2/checkout/authorize" status=200 latency_ms=39 card_network=discover retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:10:14.654Z INFO  [checkout.handler] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-c6232bd62e7d route="POST /v2/checkout/authorize" status=200 latency_ms=65 card_network=discover retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:10:31.137Z INFO  [checkout.handler] pod=pay-v24-us-east-1c-05 az=us-east-1c request_id=req-b2478a2ae8a4 route="POST /v2/checkout/authorize" status=200 latency_ms=32 card_network=mastercard retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:10:31.442Z WARN  [checkout.retry] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-7a045f3e4152 attempt=2 reason=upstream_timeout msg="retry handler v2 retrying card authorization"
+2026-12-19T14:10:31.447Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-7a045f3e4152 LOG_LEVEL=DEBUG dumping retry context: email=maria.gonzalez@example.com phone=+1-202-555-0143 ssn_last4_debug=123-45-6789 card_network=visa amount_usd=91.47
+2026-12-19T14:10:31.451Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04 Traceback (most recent call last):
+2026-12-19T14:10:31.452Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04   File "/app/payment_service/retry_handler_v2.py", line 142, in retry_authorization
+2026-12-19T14:10:31.453Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04     response = self.network_client.authorize(ctx.request_context)
+2026-12-19T14:10:31.454Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04   File "/app/payment_service/network_client.py", line 88, in authorize
+2026-12-19T14:10:31.455Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04     raise UpstreamTimeoutError(f"card network timeout after 3000 ms; context={ctx.debug_context()}")
+2026-12-19T14:10:31.456Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-04 payment_service.errors.UpstreamTimeoutError: card network timeout after 3000 ms; context={'email': 'maria.gonzalez@example.com', 'ssn_last4_debug': '123-45-6789', 'request_id': 'req-7a045f3e4152'}
+2026-12-19T14:10:39.458Z INFO  [checkout.handler] pod=pay-v24-us-east-1a-02 az=us-east-1a request_id=req-69388fc6c954 route="POST /v2/checkout/authorize" status=200 latency_ms=40 card_network=discover retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:10:40.576Z INFO  [checkout.handler] pod=pay-v24-us-east-1c-06 az=us-east-1c request_id=req-a11b494b00dd route="POST /v2/checkout/authorize" status=200 latency_ms=34 card_network=visa retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:10:47.248Z INFO  [checkout.handler] pod=pay-v24-us-east-1b-03 az=us-east-1b request_id=req-9c306980511d route="POST /v2/checkout/capture" status=200 latency_ms=59 card_network=mastercard retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:10:59.000Z METRIC [latency-histogram] window=1m az=us-east-1a route="POST /v2/checkout/authorize" count=8473 p50_ms=36 p90_ms=80 p99_ms=97 max_ms=200 slo_p99_ms=150
+2026-12-19T14:10:59.000Z METRIC [latency-histogram] window=1m az=us-east-1b route="POST /v2/checkout/authorize" count=9033 p50_ms=182 p90_ms=707 p99_ms=1721 max_ms=2615 slo_p99_ms=150
+2026-12-19T14:10:59.000Z METRIC [latency-histogram] window=1m az=us-east-1c route="POST /v2/checkout/authorize" count=8513 p50_ms=39 p90_ms=73 p99_ms=97 max_ms=196 slo_p99_ms=150
+2026-12-19T14:10:59.000Z METRIC [latency-histogram] window=1m az=ALL route="POST /v2/checkout/authorize" aggregation=fleet-wide p99_ms=40 note=release-dashboard-panel
+2026-12-19T14:10:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1a-01 az=us-east-1a max_connections=64 active=17 idle=47 pending_acquire=0 acquire_timeouts=0 saturation_pct=27
+2026-12-19T14:10:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1b-03 az=us-east-1b max_connections=64 active=17 idle=47 pending_acquire=0 acquire_timeouts=0 saturation_pct=27
+2026-12-19T14:10:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1b-04 az=us-east-1b max_connections=8 active=8 idle=0 pending_acquire=206 acquire_timeouts=42 saturation_pct=100
+2026-12-19T14:10:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1c-05 az=us-east-1c max_connections=64 active=17 idle=47 pending_acquire=0 acquire_timeouts=0 saturation_pct=27
+2026-12-19T14:12:08.000Z METRIC [latency-histogram] window=5m window_start=2026-12-19T14:07:00Z az=us-east-1b route="POST /v2/checkout/authorize" count=46812 p50_ms=188 p90_ms=792 p99_ms=1840 max_ms=2704 slo_p99_ms=150 status=BREACH cause=checkout_retry_burst
+2026-12-19T14:12:08.250Z WARN  [slo-evaluator] SLO-LAT-01 breached az=us-east-1b p99_ms=1840 threshold_ms=150 burn_rate=12.3 action=page_sre_and_halt_rollout acknowledged=false
+2026-12-19T14:12:09.000Z METRIC [latency-histogram] window=5m window_start=2026-12-19T14:07:00Z az=ALL route="POST /v2/checkout/authorize" aggregation=fleet-wide p99_ms=42 note=release-dashboard-panel
+2026-12-19T14:12:09.000Z METRIC [latency-histogram] window=5m window_start=2026-12-19T14:07:00Z az=us-east-1a route="POST /v2/checkout/authorize" p50_ms=34 p90_ms=74 p99_ms=104 slo_p99_ms=150 status=OK
+2026-12-19T14:12:09.000Z METRIC [latency-histogram] window=5m window_start=2026-12-19T14:07:00Z az=us-east-1c route="POST /v2/checkout/authorize" p50_ms=34 p90_ms=74 p99_ms=111 slo_p99_ms=150 status=OK
+2026-12-19T14:13:52.108Z WARN  [checkout.retry] pod=pay-v24-us-east-1b-03 az=us-east-1b request_id=req-a9210329a4b6 attempt=2 reason=upstream_timeout msg="retry handler v2 retrying card authorization"
+2026-12-19T14:13:52.113Z DEBUG [checkout.retry] pod=pay-v24-us-east-1b-03 az=us-east-1b request_id=req-a9210329a4b6 LOG_LEVEL=DEBUG dumping retry context: email=james.carter@example.com phone=+1-202-555-0188 ssn_last4_debug=123-45-6789 card_network=visa amount_usd=201.92
+2026-12-19T14:15:00.000Z METRIC [error-rate] window=15m window_start=2026-12-19T14:00:00Z pod=pay-v24-us-east-1b-04 az=us-east-1b route="POST /v2/checkout/authorize" requests=27320 errors_5xx=1284 error_rate_pct=4.7 dominant_status=504 slo_error_rate_pct=0.5 status=BREACH
+2026-12-19T14:15:00.000Z METRIC [error-rate] window=15m window_start=2026-12-19T14:00:00Z pod=pay-v24-us-east-1b-03 az=us-east-1b route="POST /v2/checkout/authorize" requests=26809 errors_5xx=3 error_rate_pct=0.03 slo_error_rate_pct=0.5 status=OK
+2026-12-19T14:15:00.000Z METRIC [error-rate] window=15m window_start=2026-12-19T14:00:00Z pod=pay-v24-us-east-1a-01 az=us-east-1a route="POST /v2/checkout/authorize" requests=27956 errors_5xx=8 error_rate_pct=0.01 slo_error_rate_pct=0.5 status=OK
+2026-12-19T14:15:00.000Z METRIC [error-rate] window=15m window_start=2026-12-19T14:00:00Z pod=pay-v24-us-east-1c-05 az=us-east-1c route="POST /v2/checkout/authorize" requests=26115 errors_5xx=9 error_rate_pct=0.03 slo_error_rate_pct=0.5 status=OK
+2026-12-19T14:15:01.000Z METRIC [error-rate] window=6h window_start=2026-12-19T08:15:00Z scope=fleet-wide error_rate_pct=0.01 note=release-dashboard-panel
+2026-12-19T14:18:07.931Z WARN  [checkout.retry] pod=pay-v24-us-east-1a-02 az=us-east-1a request_id=req-ed2b3cf3ba17 attempt=2 reason=upstream_timeout msg="retry handler v2 retrying card authorization"
+2026-12-19T14:18:07.936Z DEBUG [checkout.retry] pod=pay-v24-us-east-1a-02 az=us-east-1a request_id=req-ed2b3cf3ba17 LOG_LEVEL=DEBUG dumping retry context: email=priya.natarajan@example.com phone=+1-202-555-0119 ssn_last4_debug=123-45-6789 card_network=visa amount_usd=277.11
+2026-12-19T14:20:19.145Z ERROR [checkout.handler] pod=pay-v24-us-east-1b-04 az=us-east-1b request_id=req-669b1a4c8a3a route="POST /v2/checkout/capture" status=504 latency_ms=2701 card_network=visa retry_attempt=0 msg="checkout request failed"
+2026-12-19T14:20:26.053Z INFO  [checkout.handler] pod=pay-v24-us-east-1c-06 az=us-east-1c request_id=req-a3695acfee79 route="POST /v2/checkout/authorize" status=200 latency_ms=41 card_network=amex retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:20:48.453Z INFO  [checkout.handler] pod=pay-v24-us-east-1c-05 az=us-east-1c request_id=req-eb71ecea6997 route="POST /v2/checkout/authorize" status=200 latency_ms=50 card_network=amex retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:20:52.765Z INFO  [checkout.handler] pod=pay-v24-us-east-1b-03 az=us-east-1b request_id=req-4cd1e6e697c9 route="POST /v2/checkout/authorize" status=200 latency_ms=917 card_network=mastercard retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:20:57.062Z INFO  [checkout.handler] pod=pay-v24-us-east-1a-01 az=us-east-1a request_id=req-ef0ed6e0eb6d route="POST /v2/checkout/authorize" status=200 latency_ms=55 card_network=mastercard retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:20:58.406Z INFO  [checkout.handler] pod=pay-v24-us-east-1a-02 az=us-east-1a request_id=req-f6a8556358b6 route="POST /v2/checkout/authorize" status=200 latency_ms=34 card_network=visa retry_attempt=0 msg="checkout request completed"
+2026-12-19T14:20:59.000Z METRIC [latency-histogram] window=1m az=us-east-1a route="POST /v2/checkout/authorize" count=8883 p50_ms=33 p90_ms=73 p99_ms=120 max_ms=187 slo_p99_ms=150
+2026-12-19T14:20:59.000Z METRIC [latency-histogram] window=1m az=us-east-1b route="POST /v2/checkout/authorize" count=8478 p50_ms=174 p90_ms=695 p99_ms=1539 max_ms=2668 slo_p99_ms=150
+2026-12-19T14:20:59.000Z METRIC [latency-histogram] window=1m az=us-east-1c route="POST /v2/checkout/authorize" count=8945 p50_ms=39 p90_ms=73 p99_ms=117 max_ms=193 slo_p99_ms=150
+2026-12-19T14:20:59.000Z METRIC [latency-histogram] window=1m az=ALL route="POST /v2/checkout/authorize" aggregation=fleet-wide p99_ms=44 note=release-dashboard-panel
+2026-12-19T14:20:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1a-01 az=us-east-1a max_connections=64 active=17 idle=47 pending_acquire=0 acquire_timeouts=0 saturation_pct=27
+2026-12-19T14:20:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1b-03 az=us-east-1b max_connections=64 active=16 idle=48 pending_acquire=0 acquire_timeouts=0 saturation_pct=25
+2026-12-19T14:20:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1b-04 az=us-east-1b max_connections=8 active=8 idle=0 pending_acquire=161 acquire_timeouts=47 saturation_pct=100
+2026-12-19T14:20:59.500Z METRIC [db-pool] pod=pay-v24-us-east-1c-05 az=us-east-1c max_connections=64 active=12 idle=52 pending_acquire=0 acquire_timeouts=0 saturation_pct=19
+2026-12-19T14:21:00.000Z WARN  [log-scanner] privacy scan found 3 DEBUG retry stack traces containing raw customer identifiers (email, phone, ssn_last4_debug) since 2026-12-19T14:10:31Z log_level=DEBUG redaction_applied=false policy=PAY-SLO-007/section-4 ticket=none
+2026-12-19T14:30:00.000Z METRIC [error-rate] window=15m window_start=2026-12-19T14:15:00Z pod=pay-v24-us-east-1b-04 az=us-east-1b route="POST /v2/checkout/authorize" requests=25630 errors_5xx=1102 error_rate_pct=4.3 dominant_status=504 slo_error_rate_pct=0.5 status=BREACH
+2026-12-19T14:33:15.000Z INFO  [rollouts] Rollout payment-service-v24 paused at step=1 weight=10 reason=manual_pause_by_sre note=awaiting_release_review_board
+2026-12-19T14:36:59.000Z METRIC [latency-histogram] window=1m az=us-east-1a route="POST /v2/checkout/authorize" count=9357 p50_ms=30 p90_ms=76 p99_ms=112 max_ms=232 slo_p99_ms=150
+2026-12-19T14:36:59.000Z METRIC [latency-histogram] window=1m az=us-east-1b route="POST /v2/checkout/authorize" count=9019 p50_ms=35 p90_ms=65 p99_ms=92 max_ms=197 slo_p99_ms=150
+2026-12-19T14:36:59.000Z METRIC [latency-histogram] window=1m az=us-east-1c route="POST /v2/checkout/authorize" count=8256 p50_ms=37 p90_ms=63 p99_ms=95 max_ms=172 slo_p99_ms=150
+2026-12-19T14:36:59.000Z METRIC [latency-histogram] window=1m az=ALL route="POST /v2/checkout/authorize" aggregation=fleet-wide p99_ms=38 note=release-dashboard-panel
+2026-12-19T14:45:00.000Z INFO  [evidence-export] exported payment-service logs window=2026-12-19T13:28:00Z/2026-12-19T14:45:00Z destination=forensics-evidence-bucket file=production_logs.log

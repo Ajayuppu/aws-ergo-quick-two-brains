@@ -1,0 +1,8 @@
+lambda_package.zip
+__pycache__/
+*.pyc
+.aws/
+.env
+*.pem
+credentials
+.DS_Store

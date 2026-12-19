@@ -1,0 +1,104 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "DeploymentManifest",
+  "metadata": {
+    "service": "payment-service",
+    "release": "v2.4.0",
+    "previous_release": "v2.3.7",
+    "cluster": "payments-prod-use1",
+    "namespace": "payments",
+    "region": "us-east-1",
+    "change_ticket": "CHG-48213",
+    "deployed_by": "payments-release-bot",
+    "rollout_started_utc": "2026-12-19T13:30:00Z",
+    "strategy": {
+      "type": "canary",
+      "canary_weight_percent": 10,
+      "steps": [10, 50, 100],
+      "analysis_window_minutes": 30
+    }
+  },
+  "image": {
+    "repository": "payments/payment-service",
+    "tag": "v2.4.0",
+    "digest": "sha256:6f1c2d9a4b8e7c3f5a0d1e2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+    "built_from_commit": "9c4e1a7"
+  },
+  "replicas": {
+    "desired": 12,
+    "per_az": { "us-east-1a": 4, "us-east-1b": 4, "us-east-1c": 4 }
+  },
+  "canary_pods": [
+    { "name": "pay-v24-us-east-1a-01", "az": "us-east-1a", "node": "ip-10-42-11-23", "status": "Running" },
+    { "name": "pay-v24-us-east-1a-02", "az": "us-east-1a", "node": "ip-10-42-11-87", "status": "Running" },
+    { "name": "pay-v24-us-east-1b-03", "az": "us-east-1b", "node": "ip-10-42-27-14", "status": "Running" },
+    { "name": "pay-v24-us-east-1b-04", "az": "us-east-1b", "node": "ip-10-42-27-52", "status": "Running" },
+    { "name": "pay-v24-us-east-1c-05", "az": "us-east-1c", "node": "ip-10-42-39-08", "status": "Running" },
+    { "name": "pay-v24-us-east-1c-06", "az": "us-east-1c", "node": "ip-10-42-39-61", "status": "Running" }
+  ],
+  "environment": {
+    "APP_ENV": "production",
+    "LOG_LEVEL": "DEBUG",
+    "LOG_FORMAT": "json",
+    "LOG_PII_REDACTION": "true",
+    "FEATURE_RETRY_HANDLER_V2": "true",
+    "FEATURE_CHECKOUT_FASTPATH": "true",
+    "CARD_NETWORK_TIMEOUT_MS": "3000",
+    "CHECKOUT_REQUEST_TIMEOUT_MS": "2500",
+    "OTEL_TRACES_SAMPLER": "parentbased_traceidratio",
+    "OTEL_TRACES_SAMPLER_ARG": "0.10"
+  },
+  "environment_notes": {
+    "LOG_LEVEL": "Intended value for production is INFO (see service_slo_policy.md section 4). DEBUG was carried over from the staging overlay configmap payments-staging-overlay and was not reverted before the canary.",
+    "change_history": [
+      { "utc": "2026-12-18T22:10:00Z", "field": "environment.LOG_LEVEL", "from": "INFO", "to": "DEBUG", "by": "staging-overlay-merge", "reviewed": false },
+      { "utc": "2026-12-19T09:42:00Z", "field": "database.connection_pool.overrides.pay-v24-us-east-1b-04.max_connections", "from": 64, "to": 8, "by": "load-test-tuning-script", "reviewed": false }
+    ]
+  },
+  "database": {
+    "engine": "aurora-postgresql",
+    "endpoint_alias": "payments-ledger-writer.internal",
+    "connection_pool": {
+      "default": {
+        "max_connections": 64,
+        "min_idle": 8,
+        "connection_acquire_timeout_ms": 2000,
+        "idle_timeout_ms": 600000,
+        "max_lifetime_ms": 1800000
+      },
+      "overrides": {
+        "pay-v24-us-east-1b-04": {
+          "max_connections": 8,
+          "min_idle": 2,
+          "connection_acquire_timeout_ms": 2000,
+          "reason": "Left over from a connection-leak load test; override should have been removed before canary."
+        }
+      }
+    }
+  },
+  "resources": {
+    "requests": { "cpu": "500m", "memory": "1Gi" },
+    "limits": { "cpu": "2000m", "memory": "2Gi" }
+  },
+  "probes": {
+    "readiness": { "path": "/healthz/ready", "period_seconds": 5, "failure_threshold": 3 },
+    "liveness": { "path": "/healthz/live", "period_seconds": 10, "failure_threshold": 5 }
+  },
+  "ingress": {
+    "gateway": "payments-edge-gw",
+    "routes": ["/v2/checkout/authorize", "/v2/checkout/capture", "/v2/refunds"],
+    "upstream_timeout_ms": 2500,
+    "retry_policy": { "attempts": 2, "retry_on": ["503", "connect-failure", "reset"] }
+  },
+  "observability": {
+    "log_group": "/aws/eks/payments-prod-use1/payment-service",
+    "metrics_namespace": "Payments/Checkout",
+    "dashboard_release_readiness": "payments-release-readiness-v24",
+    "dashboard_note": "Release readiness dashboard aggregates p99 across all pods and AZs; per-AZ and per-pod panels are on payments-checkout-drilldown."
+  },
+  "rollback": {
+    "target_release": "v2.3.7",
+    "requires_change_ticket": true,
+    "approvers": ["payments-sre-lead", "release-manager"]
+  }
+}
