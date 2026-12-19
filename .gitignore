@@ -6,3 +6,6 @@ __pycache__/
 *.pem
 credentials
 .DS_Store
+screenshots/
+article/*.html
+article/*.docx

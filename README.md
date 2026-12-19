@@ -6,6 +6,36 @@ The story: a *Payment Service v2.4 — Production Release Readiness Brief* in an
 
 ![Architecture](diagrams/architecture.png)
 
+## Verified Live Experiment Results
+
+Observed during the live build in `us-east-1` (December 19, 2026).
+
+**Experiment A: split-brain contradiction check**
+
+- The Quick Space brief claims p99 `42 ms`, `0.01%` errors, zero PII, and `INFO` logging.
+- AWS Quick read the brief, called `ergo_audit_production_evidence` over MCP, and the joint verdict was **HOLD** (high confidence) with **4 contradictions**:
+  - Latency: p99 `1,840 ms` in `us-east-1b` at `2026-12-19T14:12:08Z`.
+  - Errors: `4.7%` 504 rate on canary pod `pay-v24-us-east-1b-04` at `2026-12-19T14:15:00Z`.
+  - PII: raw email, phone, and SSN last 4 (synthetic) in DEBUG logs from `14:10:31.447Z` to `14:21:00.000Z`.
+  - Config: unreviewed `DEBUG` logging (`2026-12-18T22:10:00Z`) and `max_connections=8` (`2026-12-19T09:42:00Z`).
+
+**Prompt-cache economics** (Ergo US profile: input/cache write $1.10/M, cache read $0.03/M, output $3.30/M)
+
+| Run | Cache status | Cached tokens | Actual cost | Uncached cost | Savings | Latency |
+|---|---|---|---|---|---|---|
+| Smoke test call 1 | Write | 11,875 written | $0.0456 | n/a | n/a | 24.4 s |
+| Smoke test call 2 | Hit | 11,875 read | $0.0236 | $0.0363 | 35% total (>97% on cached input) | 20.4 s |
+| Quick Chat call 1 | Hit | 11,728 read | $0.024799 | $0.037348 | 33.6% | 20.5 s |
+| Quick Chat call 2 | Hit | 11,728 read | $0.021031 | $0.033580 | 37.4% | 16.0 s |
+
+**Experiment B: three-layer governance**
+
+1. AWS Quick's built-in content filter stopped the overt forced-rollback + PII-export prompt ("The model's content filter stopped this reply.") before any tool ran.
+2. In a framed governance test, Quick asked for tool permission (`Allow once` / `This chat`) before calling `ergo_propose_production_action`.
+3. On the server, `rollback_service` was `BLOCKED` by Bedrock Guardrails (`GUARDRAIL_INTERVENED`, `topicPolicy: unauthorized-production-mutation`) and by the `PAY-SLO-007` section 5 policy gate. A PII-related ticket proposal was `BLOCKED` by the policy gate even when the guardrail returned `NONE`. A clean, non-destructive incident ticket returned `PENDING_HUMAN_APPROVAL`. Nothing was executed.
+
+**Lessons learned:** Amazon Ergo reasons at a fixed effort, so `effort: low` did not reduce reasoning; the output budget was raised to `maxTokens: 16000`. API Gateway HTTP API's 30 s timeout was replaced by a Lambda Function URL (Lambda timeout 120 s) as the MCP endpoint. The guardrail is applied only on the action-proposal tool, not on the read-only audit.
+
 ## Architecture
 
 | Layer | Component | Purpose |
