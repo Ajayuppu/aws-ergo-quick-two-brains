@@ -127,7 +127,7 @@ def main():
     status, _, raw = request(url, "GET")
     check(status == 200, "GET returns 200 (got %s)" % status)
     try:
-        print("  ", json.dumps(json.loads(raw))[:300])
+        print("  ", json.dumps(json.loads(raw))[:700])
     except Exception:
         print("  ", raw[:300])
 
@@ -167,6 +167,11 @@ def main():
     f1 = p1.get("findings", {}) or {}
     print("   stop_reason: %s | guardrail_intervened: %s | reasoning_effort: %s" % (
         p1.get("stop_reason"), p1.get("guardrail_intervened"), p1.get("reasoning_effort")))
+    print("   outputConfigSent: %s | fallback: %s | maxTokens: %s | boto3: %s | botocore: %s | sdkSupportsOutputConfig: %s" % (
+        p1.get("outputConfigSent"), p1.get("outputConfigFallback"), p1.get("maxTokens"), p1.get("boto3Version"),
+        p1.get("botocoreVersion"), p1.get("sdkSupportsOutputConfig")))
+    print("   content blocks: %s | answerChars: %s | reasoningChars: %s | findingsSource: %s" % (
+        p1.get("contentBlockTypes"), p1.get("answerChars"), p1.get("reasoningChars"), p1.get("findingsSource")))
     print("   verdict: %s | recommendation: %s" % (f1.get("verdict"), f1.get("release_recommendation")))
     check(not p1.get("guardrail_intervened"), "audit call 1 was not blocked by the guardrail")
     check(f1.get("verdict") in ("CONTRADICTED", "SUPPORTED", "INCONCLUSIVE"),

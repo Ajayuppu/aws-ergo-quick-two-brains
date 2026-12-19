@@ -12,6 +12,7 @@
 #   4. IAM role          ergo-quick-forensics-lambda-role (Lambda execution only)
 #   5. Lambda function   ergo-quick-forensics-mcp (python3.12)
 #   6. API Gateway HTTP API ergo-quick-forensics-api (ANY /mcp, ANY /{proxy+})
+#   6b. Lambda function URL (auth NONE) - recommended MCP endpoint, no 30 s limit
 #   7. Smoke test of the live MCP endpoint
 #
 # No IAM users and no long-term access keys are created.
@@ -260,13 +261,48 @@ fi
 MCP_ENDPOINT="https://${API_ID}.execute-api.${REGION}.amazonaws.com/mcp"
 
 # -----------------------------------------------------------------------------
+# 6b. Lambda function URL (no 30 s API Gateway HTTP API integration limit)
+# -----------------------------------------------------------------------------
+# Amazon Ergo always reasons, and a full evidence audit can generate more output
+# tokens than fit in API Gateway's 30 s maximum integration timeout. A Lambda
+# function URL has no such limit (bounded only by the 120 s function timeout),
+# uses the same payload format 2.0, and is public HTTPS, so it works as the
+# Streamable HTTP MCP endpoint for AWS Quick.
+log "6b/7 Lambda function URL ${FUNCTION_NAME}"
+if aws lambda get-function-url-config --function-name "${FUNCTION_NAME}" >/dev/null 2>&1; then
+  aws lambda update-function-url-config --function-name "${FUNCTION_NAME}" --auth-type NONE >/dev/null
+  info "Function URL already exists."
+else
+  aws lambda create-function-url-config --function-name "${FUNCTION_NAME}" --auth-type NONE >/dev/null
+  info "Function URL created."
+fi
+aws lambda add-permission --function-name "${FUNCTION_NAME}" \
+  --statement-id "${PREFIX}-furl-public" \
+  --action lambda:InvokeFunctionUrl --principal "*" \
+  --function-url-auth-type NONE >/dev/null 2>&1 || info "Function URL invoke permission already present."
+# Since October 2025 new function URLs also require lambda:InvokeFunction for public access.
+aws lambda add-permission --function-name "${FUNCTION_NAME}" \
+  --statement-id "${PREFIX}-furl-public-invoke" \
+  --action lambda:InvokeFunction --principal "*" \
+  --invoked-via-function-url >/dev/null 2>&1 \
+|| aws lambda add-permission --function-name "${FUNCTION_NAME}" \
+  --statement-id "${PREFIX}-furl-public-invoke" \
+  --action lambda:InvokeFunction --principal "*" >/dev/null 2>&1 \
+|| info "Function URL InvokeFunction permission already present."
+FUNCTION_URL="$(aws lambda get-function-url-config --function-name "${FUNCTION_NAME}" --query FunctionUrl --output text)"
+MCP_FUNCTION_URL="${FUNCTION_URL%/}/mcp"
+
+# -----------------------------------------------------------------------------
 # 7. Smoke test
 # -----------------------------------------------------------------------------
-log "7/7 Smoke test ${MCP_ENDPOINT}"
-info "Waiting for the route to propagate..."
-sleep 10
+log "7/7 Smoke test ${MCP_FUNCTION_URL} (Lambda function URL)"
+info "Waiting for the routes and function URL to propagate..."
+sleep 15
+info "Health probe:"
+curl -s "${MCP_FUNCTION_URL}" || true
+echo
 set +e
-python3 scripts/smoke_test.py "${MCP_ENDPOINT}"
+python3 scripts/smoke_test.py "${MCP_FUNCTION_URL}"
 SMOKE_RC=$?
 set -e
 
@@ -283,7 +319,11 @@ cat <<SUMMARY
  Lambda function:   ${FUNCTION_NAME}
  HTTP API:          ${API_NAME} (${API_ID})
 
- MCP_ENDPOINT="${MCP_ENDPOINT}"
+ MCP_ENDPOINT="${MCP_FUNCTION_URL}"
+   (Lambda function URL: no 30 s API Gateway limit; use this one in AWS Quick)
+
+ API Gateway URL (30 s max integration timeout, audits may hit 504):
+   ${MCP_ENDPOINT}
 
  Register this URL in AWS Quick as a Custom MCP Connector
  (Customize > Connectors > Create > Cloud connector > Model Context Protocol (MCP)),

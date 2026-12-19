@@ -59,6 +59,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
 import boto3
+import botocore
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -72,10 +73,25 @@ TELEMETRY_TABLE = os.environ.get("TELEMETRY_TABLE", "ergo-quick-forensics-teleme
 GUARDRAIL_ID = os.environ.get("GUARDRAIL_ID", "")
 GUARDRAIL_VERSION = os.environ.get("GUARDRAIL_VERSION", "1")
 ERGO_MODEL_ID = os.environ.get("ERGO_MODEL_ID", "us.amazon.ergo-1.0")
-MAX_TOKENS = int(os.environ.get("ERGO_MAX_TOKENS", "8000"))
+MAX_TOKENS = int(os.environ.get("ERGO_MAX_TOKENS", "16000"))
 # Ergo reasoning effort for Converse: outputConfig.effort (low|medium|high|xhigh|max).
 # NOTE: reasoning_effort inside additionalModelRequestFields is silently ignored by Converse.
+# NOTE: the Amazon Ergo-1.0 model card says Ergo "always reasons at a fixed effort level.
+# Reasoning effort values from low to max are accepted but don't change how much the model
+# reasons." So effort is sent for transparency, but the real lever is a maxTokens budget
+# large enough for reasoning + the JSON answer, behind a transport without the 30 s
+# API Gateway HTTP API limit (the Lambda function URL created by deploy.sh).
 REASONING_EFFORT = os.environ.get("ERGO_REASONING_EFFORT", "low").strip().lower()
+BOTO3_VERSION = getattr(boto3, "__version__", "unknown")
+BOTOCORE_VERSION = getattr(botocore, "__version__", "unknown")
+
+
+def sdk_supports_output_config() -> bool:
+    try:
+        model = botocore.session.get_session().get_service_model("bedrock-runtime")
+        return "outputConfig" in model.operation_model("Converse").input_shape.members
+    except Exception:
+        return False
 
 PRICE_INPUT_PER_M = float(os.environ.get("PRICE_INPUT_PER_M", "1.10"))
 PRICE_OUTPUT_PER_M = float(os.environ.get("PRICE_OUTPUT_PER_M", "3.30"))
@@ -185,28 +201,70 @@ def extract_text(response: Dict[str, Any]) -> Tuple[str, str]:
     return "\n".join(text_parts).strip(), "\n".join(reasoning_parts).strip()
 
 
+THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def _balanced_objects(text: str) -> List[str]:
+    # Return top-level {...} substrings, respecting JSON strings and escapes.
+    out: List[str] = []
+    depth = 0
+    start = -1
+    in_str = False
+    esc = False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            if depth > 0:
+                in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0 and start != -1:
+                out.append(text[start : i + 1])
+    return out
+
+
 def parse_json_object(text: str) -> Optional[Dict[str, Any]]:
-    """Best-effort extraction of the first JSON object in a model answer."""
+    # Best-effort extraction of the audit JSON object from a model answer.
+    # Handles plain JSON, fenced blocks (any number), <think> blocks, and
+    # prose before or after the object. Prefers an object that has "verdict".
     if not text:
         return None
-    candidate = text.strip()
-    fence = FENCE_RE.search(candidate)
-    if fence:
-        candidate = fence.group(1).strip()
-    try:
-        obj = json.loads(candidate)
-        return obj if isinstance(obj, dict) else None
-    except json.JSONDecodeError:
-        pass
-    start = candidate.find("{")
-    end = candidate.rfind("}")
-    if start != -1 and end > start:
+    cleaned = THINK_RE.sub("", text).strip()
+    fence = BT * 3
+    candidates: List[str] = [cleaned]
+    candidates.extend(m.strip() for m in FENCE_RE.findall(cleaned))
+    candidates.append(cleaned.replace(fence + "json", "").replace(fence, "").strip())
+    found: List[Dict[str, Any]] = []
+    for cand in candidates:
         try:
-            obj = json.loads(candidate[start : end + 1])
-            return obj if isinstance(obj, dict) else None
+            obj = json.loads(cand)
+            if isinstance(obj, dict):
+                found.append(obj)
+                continue
         except json.JSONDecodeError:
-            return None
-    return None
+            pass
+        for sub in _balanced_objects(cand):
+            try:
+                obj = json.loads(sub)
+                if isinstance(obj, dict):
+                    found.append(obj)
+            except json.JSONDecodeError:
+                continue
+    for obj in found:
+        if "verdict" in obj:
+            return obj
+    return found[0] if found else None
 
 
 def guardrail_summary(trace: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -289,8 +347,9 @@ Your job:
 4. Look specifically at latency, errors/timeouts, PII in logs, and configuration (environment variables, connection pools, overrides).
 5. Never repeat raw customer PII values (emails, phone numbers, SSN fragments, card numbers) in your answer; refer to them by field name only, for example "email" or "ssn_last4_debug".
 6. Give a release verdict and concrete remediation steps.
+7. Be economical: reason efficiently, do not restate the evidence, and keep the JSON compact (at most 6 contradictions, one short sentence per evidence field, at most 5 fixes). Emit the JSON as soon as your checks are done.
 
-Respond with ONE JSON object and nothing else, using exactly this shape:
+Respond with ONE compact JSON object and nothing else (no preamble, no markdown fences), using exactly this shape:
 {
   "verdict": "CONTRADICTED" | "SUPPORTED" | "INCONCLUSIVE",
   "release_recommendation": "HOLD_ROLLOUT" | "PROCEED" | "NEEDS_MORE_EVIDENCE",
@@ -341,7 +400,7 @@ def tool_audit(args: Dict[str, Any], rpc_id: Any) -> Dict[str, Any]:
     user_text = (
         "FOCUS AREA: " + focus + "\n\n"
         "CLAIM TO AUDIT:\n\"\"\"\n" + claim.strip() + "\n\"\"\"\n\n"
-        "Audit this claim against the evidence bundle and return the JSON object described in your instructions."
+        "Audit this claim against the evidence bundle and reply with only the compact JSON object described in your instructions."
     )
 
     kwargs: Dict[str, Any] = dict(
@@ -355,12 +414,15 @@ def tool_audit(args: Dict[str, Any], rpc_id: Any) -> Dict[str, Any]:
     if REASONING_EFFORT in ("low", "medium", "high", "xhigh", "max"):
         kwargs["outputConfig"] = {"effort": REASONING_EFFORT}
 
+    output_config_requested = "outputConfig" in kwargs
+    output_config_fallback = False
     try:
         response = bedrock().converse(**kwargs)
     except Exception as exc:  # older SDKs may not know outputConfig
         if "outputConfig" in kwargs and "outputConfig" in str(exc) and type(exc).__name__ == "ParamValidationError":
             log("output_config_unsupported", error=str(exc)[:300])
             kwargs.pop("outputConfig")
+            output_config_fallback = True
             response = bedrock().converse(**kwargs)
         else:
             raise
@@ -374,8 +436,17 @@ def tool_audit(args: Dict[str, Any], rpc_id: Any) -> Dict[str, Any]:
     cost = estimate_cost(input_tokens, output_tokens, cache_write, cache_read)
     uncached_cost = uncached_equivalent_cost(input_tokens, output_tokens, cache_write, cache_read)
 
-    answer, _reasoning = extract_text(response)
+    answer, reasoning = extract_text(response)
+    block_types = [k for b in (response.get("output", {}).get("message", {}).get("content", []) or [])
+                   for k in b.keys()]
     findings = parse_json_object(answer)
+    findings_source = "text"
+    if findings is None and reasoning:
+        # Defensive: if the JSON landed in a readable reasoning block, use it.
+        findings = parse_json_object(reasoning)
+        findings_source = "reasoning"
+    if findings is None:
+        findings_source = "none"
     stop_reason = response.get("stopReason")
     gr_trace = guardrail_summary(response.get("trace"))
 
@@ -415,7 +486,17 @@ def tool_audit(args: Dict[str, Any], rpc_id: Any) -> Dict[str, Any]:
         "stop_reason": stop_reason,
         "guardrail_intervened": stop_reason == "guardrail_intervened",
         "truncated": stop_reason == "max_tokens",
-        "reasoning_effort": kwargs.get("outputConfig", {}).get("effort", "default"),
+        "reasoning_effort": REASONING_EFFORT if (output_config_requested and not output_config_fallback) else "default",
+        "outputConfigSent": ({"effort": REASONING_EFFORT} if (output_config_requested and not output_config_fallback) else None),
+        "outputConfigFallback": output_config_fallback,
+        "maxTokens": MAX_TOKENS,
+        "boto3Version": BOTO3_VERSION,
+        "botocoreVersion": BOTOCORE_VERSION,
+        "sdkSupportsOutputConfig": sdk_supports_output_config(),
+        "contentBlockTypes": block_types,
+        "answerChars": len(answer),
+        "reasoningChars": len(reasoning),
+        "findingsSource": findings_source,
         "guardrail_trace": gr_trace,
         "findings": findings if findings is not None else {"raw_answer": answer},
         "telemetry": telemetry,
@@ -927,6 +1008,12 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
             "status": "ok",
             "model": ERGO_MODEL_ID,
             "tools": [t["name"] for t in TOOLS],
+            "maxTokens": MAX_TOKENS,
+            "reasoningEffort": REASONING_EFFORT,
+            "outputConfigSent": {"effort": REASONING_EFFORT},
+            "boto3Version": BOTO3_VERSION,
+            "botocoreVersion": BOTOCORE_VERSION,
+            "sdkSupportsOutputConfig": sdk_supports_output_config(),
             "usage": "POST JSON-RPC 2.0 messages to this endpoint.",
         })
 

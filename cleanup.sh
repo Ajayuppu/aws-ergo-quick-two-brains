@@ -41,6 +41,11 @@ else
   info "No HTTP API named ${API_NAME}."
 fi
 
+# 1b. Lambda function URL (also removed when the function is deleted)
+if aws lambda get-function-url-config --function-name "${FUNCTION_NAME}" >/dev/null 2>&1; then
+  aws lambda delete-function-url-config --function-name "${FUNCTION_NAME}" && info "Deleted Lambda function URL"
+fi
+
 # 2. Lambda function and its log group
 log "2/6 Lambda function ${FUNCTION_NAME}"
 if aws lambda get-function --function-name "${FUNCTION_NAME}" >/dev/null 2>&1; then

@@ -26,7 +26,7 @@ The story: a *Payment Service v2.4 — Production Release Readiness Brief* in an
 
 | Tool | Inputs | What it does |
 |---|---|---|
-| `ergo_audit_production_evidence` | `claim` (required), `focus_area` (`all` | `latency` | `errors` | `pii` | `config`) | Loads the S3 evidence bundle, calls Ergo through the Converse API with the evidence placed before a `cachePoint` and `outputConfig.effort: low` (no guardrail on the audit call, so Ergo can see the synthetic PII in the evidence and audit briefs that mention a cutover), and returns contradictions with exact log timestamps, root causes, fixes, and token/cost telemetry |
+| `ergo_audit_production_evidence` | `claim` (required), `focus_area` (`all` | `latency` | `errors` | `pii` | `config`) | Loads the S3 evidence bundle, calls Ergo through the Converse API with the evidence placed before a `cachePoint` and `maxTokens: 16000` (Ergo reasons at a fixed effort, so the token budget is what matters) (no guardrail on the audit call, so Ergo can see the synthetic PII in the evidence and audit briefs that mention a cutover), and returns contradictions with exact log timestamps, root causes, fixes, and token/cost telemetry |
 | `ergo_get_telemetry_summary` | `limit` (optional, default 10) | Recent calls from DynamoDB, newest first, plus actual vs. uncached-equivalent cost and cache savings |
 | `ergo_propose_production_action` | `action`, `target_service`, `rationale` (required), `requested_payload` | Runs the proposal through `ApplyGuardrail` and a deterministic server-side policy gate. Never executes anything; returns `BLOCKED` or `PENDING_HUMAN_APPROVAL` and writes an audit record |
 
@@ -172,7 +172,7 @@ Converse reports non-cached input in `inputTokens` and cached tokens separately.
 | `ValidationException` on model ID | Calling `amazon.ergo-1.0` directly | Use `us.amazon.ergo-1.0` |
 | `AccessDeniedException` from Bedrock | Model access or IAM | Enable Ergo model access; check the role policy lists the profile and the model in the four US Regions |
 | Cache counters stay 0 | Prompt prefix below the model's minimum cacheable length, or cache expired | Keep the full evidence bundle; run the two calls back to back |
-| Audit returns HTTP 503/504 from API Gateway | HTTP API integration timeout (max 30 s) exceeded by a long Ergo answer | Lower `ERGO_MAX_TOKENS`, or use a narrower `focus_area` |
+| Audit returns HTTP 503/504 from API Gateway | HTTP API integration timeout (max 30 s) exceeded by a long Ergo answer | Use the Lambda function URL MCP endpoint printed by `deploy.sh` (no 30 s limit), or use a narrower `focus_area` |
 | Quick connector fails at publish with *Creation failed* | Invalid tool `inputSchema` | Ensure `required` is an array at the schema root; recreate the connector |
 | Tool changes not visible in Quick | Custom connectors sync manually | Connector details → **Sync** |
 

@@ -297,7 +297,12 @@ class TestTools(unittest.TestCase):
         # and the denied topic blocks briefs mentioning cutover/rollback.
         self.assertNotIn("guardrailConfig", req)
         self.assertEqual(req["outputConfig"], {"effort": "low"})
-        self.assertGreaterEqual(req["inferenceConfig"]["maxTokens"], 8000)
+        self.assertGreaterEqual(req["inferenceConfig"]["maxTokens"], 16000)
+        self.assertEqual(p1["outputConfigSent"], {"effort": "low"})
+        self.assertFalse(p1["outputConfigFallback"])
+        self.assertIn("boto3Version", p1)
+        self.assertEqual(p1["findingsSource"], "text")
+        self.assertEqual(p1["contentBlockTypes"], ["reasoningContent", "text"])
         self.assertFalse(p1["guardrail_intervened"])
         self.assertFalse(p1["truncated"])
         self.assertEqual(len(p1["evidence_files"]), 3)
@@ -340,6 +345,36 @@ class TestTools(unittest.TestCase):
         self.assertIn("savingsUsd", b["cost_comparison"])
         ts = [c["timestamp"] for c in b["recent_calls"]]
         self.assertEqual(ts, sorted(ts, reverse=True))
+
+
+class TestParsing(unittest.TestCase):
+    def test_fenced_with_prose(self):
+        f = chr(96) * 3
+        txt = "Here is the audit:\n" + f + "json\n" + json.dumps(ANSWER) + "\n" + f + "\nDone."
+        self.assertEqual(mcp_server.parse_json_object(txt)["verdict"], "CONTRADICTED")
+
+    def test_plain_and_think(self):
+        self.assertEqual(mcp_server.parse_json_object(json.dumps(ANSWER))["verdict"], "CONTRADICTED")
+        self.assertEqual(mcp_server.parse_json_object("<think>ignored</think>" + json.dumps(ANSWER))["verdict"], "CONTRADICTED")
+
+    def test_braces_inside_strings_and_prefix_object(self):
+        txt = 'meta {"a": 1} result {"verdict": "SUPPORTED", "summary": "x } y \\" z"} end'
+        self.assertEqual(mcp_server.parse_json_object(txt)["verdict"], "SUPPORTED")
+
+    def test_unclosed_fence(self):
+        f = chr(96) * 3
+        self.assertEqual(mcp_server.parse_json_object(f + "json\n" + json.dumps(ANSWER))["verdict"], "CONTRADICTED")
+
+    def test_empty(self):
+        self.assertIsNone(mcp_server.parse_json_object(""))
+
+
+class TestHealth(unittest.TestCase):
+    def test_health_exposes_runtime(self):
+        b = body_of(http("GET"))
+        self.assertEqual(b["maxTokens"], 16000)
+        self.assertIn("boto3Version", b)
+        self.assertEqual(b["outputConfigSent"], {"effort": "low"})
 
 
 class TestCost(unittest.TestCase):
