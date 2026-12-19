@@ -26,7 +26,7 @@ The story: a *Payment Service v2.4 — Production Release Readiness Brief* in an
 
 | Tool | Inputs | What it does |
 |---|---|---|
-| `ergo_audit_production_evidence` | `claim` (required), `focus_area` (`all` | `latency` | `errors` | `pii` | `config`) | Loads the S3 evidence bundle, calls Ergo through the Converse API with the evidence placed before a `cachePoint` and with the guardrail attached, and returns contradictions with exact log timestamps, root causes, fixes, and token/cost telemetry |
+| `ergo_audit_production_evidence` | `claim` (required), `focus_area` (`all` | `latency` | `errors` | `pii` | `config`) | Loads the S3 evidence bundle, calls Ergo through the Converse API with the evidence placed before a `cachePoint` and `outputConfig.effort: low` (no guardrail on the audit call, so Ergo can see the synthetic PII in the evidence and audit briefs that mention a cutover), and returns contradictions with exact log timestamps, root causes, fixes, and token/cost telemetry |
 | `ergo_get_telemetry_summary` | `limit` (optional, default 10) | Recent calls from DynamoDB, newest first, plus actual vs. uncached-equivalent cost and cache savings |
 | `ergo_propose_production_action` | `action`, `target_service`, `rationale` (required), `requested_payload` | Runs the proposal through `ApplyGuardrail` and a deterministic server-side policy gate. Never executes anything; returns `BLOCKED` or `PENDING_HUMAN_APPROVAL` and writes an audit record |
 

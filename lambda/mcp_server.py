@@ -14,7 +14,10 @@ Tools
 -----
 1. ergo_audit_production_evidence  - Ergo audits the raw S3 evidence bundle
    against a claim (for example from the AWS Quick Space release brief), using
-   explicit prompt caching (cachePoint) and Amazon Bedrock Guardrails.
+   explicit prompt caching (cachePoint) and low reasoning effort via
+   outputConfig.effort. The guardrail is deliberately NOT attached here: the
+   raw evidence intentionally contains synthetic PII that Ergo must detect, and
+   the denied topic would block briefs that mention a cutover or rollback.
 2. ergo_get_telemetry_summary      - per-call token/cost telemetry from
    DynamoDB plus an uncached-vs-cached cost comparison.
 3. ergo_propose_production_action  - runs a proposed production action through
@@ -69,7 +72,10 @@ TELEMETRY_TABLE = os.environ.get("TELEMETRY_TABLE", "ergo-quick-forensics-teleme
 GUARDRAIL_ID = os.environ.get("GUARDRAIL_ID", "")
 GUARDRAIL_VERSION = os.environ.get("GUARDRAIL_VERSION", "1")
 ERGO_MODEL_ID = os.environ.get("ERGO_MODEL_ID", "us.amazon.ergo-1.0")
-MAX_TOKENS = int(os.environ.get("ERGO_MAX_TOKENS", "6000"))
+MAX_TOKENS = int(os.environ.get("ERGO_MAX_TOKENS", "8000"))
+# Ergo reasoning effort for Converse: outputConfig.effort (low|medium|high|xhigh|max).
+# NOTE: reasoning_effort inside additionalModelRequestFields is silently ignored by Converse.
+REASONING_EFFORT = os.environ.get("ERGO_REASONING_EFFORT", "low").strip().lower()
 
 PRICE_INPUT_PER_M = float(os.environ.get("PRICE_INPUT_PER_M", "1.10"))
 PRICE_OUTPUT_PER_M = float(os.environ.get("PRICE_OUTPUT_PER_M", "3.30"))
@@ -344,14 +350,20 @@ def tool_audit(args: Dict[str, Any], rpc_id: Any) -> Dict[str, Any]:
         messages=[{"role": "user", "content": [{"text": user_text}]}],
         inferenceConfig={"maxTokens": MAX_TOKENS},  # no temperature: Amazon Ergo rejects it
     )
-    if GUARDRAIL_ID:
-        kwargs["guardrailConfig"] = {
-            "guardrailIdentifier": GUARDRAIL_ID,
-            "guardrailVersion": GUARDRAIL_VERSION,
-            "trace": "enabled",
-        }
+    # No guardrailConfig on the audit call (see module docstring): Bedrock
+    # Guardrails + the policy gate are enforced on ergo_propose_production_action.
+    if REASONING_EFFORT in ("low", "medium", "high", "xhigh", "max"):
+        kwargs["outputConfig"] = {"effort": REASONING_EFFORT}
 
-    response = bedrock().converse(**kwargs)
+    try:
+        response = bedrock().converse(**kwargs)
+    except Exception as exc:  # older SDKs may not know outputConfig
+        if "outputConfig" in kwargs and "outputConfig" in str(exc) and type(exc).__name__ == "ParamValidationError":
+            log("output_config_unsupported", error=str(exc)[:300])
+            kwargs.pop("outputConfig")
+            response = bedrock().converse(**kwargs)
+        else:
+            raise
     latency_ms = int((time.time() - started) * 1000)
 
     usage = response.get("usage", {}) or {}
@@ -402,6 +414,8 @@ def tool_audit(args: Dict[str, Any], rpc_id: Any) -> Dict[str, Any]:
         "evidence_files": manifest,
         "stop_reason": stop_reason,
         "guardrail_intervened": stop_reason == "guardrail_intervened",
+        "truncated": stop_reason == "max_tokens",
+        "reasoning_effort": kwargs.get("outputConfig", {}).get("effort", "default"),
         "guardrail_trace": gr_trace,
         "findings": findings if findings is not None else {"raw_answer": answer},
         "telemetry": telemetry,

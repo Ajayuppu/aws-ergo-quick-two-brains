@@ -3,7 +3,7 @@
 
 boto3 / botocore are replaced with in-memory fakes, so the tests verify the
 MCP Streamable HTTP + JSON-RPC 2.0 behaviour, the Converse request shape
-(explicit cachePoint, guardrailConfig, no temperature), cost telemetry,
+(explicit cachePoint, outputConfig.effort, no guardrail on audit, no temperature), cost telemetry,
 the policy gate, and error handling.
 
 Run:  python3 tests/test_mcp_server.py
@@ -293,8 +293,13 @@ class TestTools(unittest.TestCase):
         self.assertIn("deployment_manifest.json", req["system"][1]["text"])
         self.assertIn("service_slo_policy.md", req["system"][1]["text"])
         self.assertNotIn("temperature", req["inferenceConfig"])
-        self.assertEqual(req["guardrailConfig"]["trace"], "enabled")
-        self.assertEqual(req["guardrailConfig"]["guardrailIdentifier"], "grtest123")
+        # The audit call must NOT attach the guardrail: evidence holds synthetic PII
+        # and the denied topic blocks briefs mentioning cutover/rollback.
+        self.assertNotIn("guardrailConfig", req)
+        self.assertEqual(req["outputConfig"], {"effort": "low"})
+        self.assertGreaterEqual(req["inferenceConfig"]["maxTokens"], 8000)
+        self.assertFalse(p1["guardrail_intervened"])
+        self.assertFalse(p1["truncated"])
         self.assertEqual(len(p1["evidence_files"]), 3)
 
     def test_audit_missing_claim(self):

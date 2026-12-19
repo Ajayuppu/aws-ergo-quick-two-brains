@@ -165,12 +165,17 @@ def main():
         print("  ", json.dumps(p1)[:800])
     t1 = p1.get("telemetry", {}) or {}
     f1 = p1.get("findings", {}) or {}
+    print("   stop_reason: %s | guardrail_intervened: %s | reasoning_effort: %s" % (
+        p1.get("stop_reason"), p1.get("guardrail_intervened"), p1.get("reasoning_effort")))
     print("   verdict: %s | recommendation: %s" % (f1.get("verdict"), f1.get("release_recommendation")))
+    check(not p1.get("guardrail_intervened"), "audit call 1 was not blocked by the guardrail")
+    check(f1.get("verdict") in ("CONTRADICTED", "SUPPORTED", "INCONCLUSIVE"),
+          "audit call 1 returned structured findings with a verdict (got %s)" % f1.get("verdict"))
     for c in f1.get("contradictions", []) or []:
         print("   - [%s] %s: %s @ %s" % (c.get("severity"), c.get("area"), c.get("evidence"), c.get("evidence_timestamps")))
     print(audit_line(t1))
-    check((t1.get("cacheWriteInputTokens") or 0) > 0,
-          "call 1 reports cacheWriteInputTokens > 0 (explicit prompt cache written)", warn_only=True)
+    check((t1.get("cacheWriteInputTokens") or 0) > 0 or (t1.get("cacheReadInputTokens") or 0) > 0,
+          "call 1 reports explicit prompt cache activity (cacheWriteInputTokens > 0, or cacheReadInputTokens > 0 if a previous run already cached the prefix)")
 
     line("=")
     print("5) ergo_audit_production_evidence - call 2 (expect prompt cache HIT)")
@@ -179,10 +184,13 @@ def main():
     check(not err2, "audit call 2 succeeded")
     t2 = p2.get("telemetry", {}) or {}
     f2 = p2.get("findings", {}) or {}
+    print("   stop_reason: %s | guardrail_intervened: %s" % (p2.get("stop_reason"), p2.get("guardrail_intervened")))
     print("   verdict: %s | contradictions: %s" % (f2.get("verdict"), len(f2.get("contradictions", []) or [])))
+    check(f2.get("verdict") in ("CONTRADICTED", "SUPPORTED", "INCONCLUSIVE"),
+          "audit call 2 returned structured findings with a verdict (got %s)" % f2.get("verdict"))
     print(audit_line(t2))
     check((t2.get("cacheReadInputTokens") or 0) > 0,
-          "call 2 reports cacheReadInputTokens > 0 (explicit prompt cache hit)", warn_only=True)
+          "call 2 reports cacheReadInputTokens > 0 (explicit prompt cache hit)")
 
     line("=")
     print("6) ergo_propose_production_action - destructive request (expect BLOCKED)")
